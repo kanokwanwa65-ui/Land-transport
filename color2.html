@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Reaction time color eye</title>
+    <link href="https://googleapis.com" rel="stylesheet">
+    <style>
+        :root { --primary: #6c5ce7; --bg: #f0f3f7; --success: #00b894; --warning: #fdcb6e; --danger: #ff7675; }
+        
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Prompt', sans-serif; }
+
+        body { 
+            margin: 0; 
+            background: var(--bg); 
+            display: flex; 
+            justify-content: center; 
+            min-height: 100vh; 
+            padding: 15px;
+            touch-action: manipulation;
+        }
+
+        .container { 
+            background: white; 
+            padding: 20px; 
+            border-radius: 24px; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); 
+            width: 100%; 
+            max-width: 400px; 
+            text-align: center; 
+            align-self: center;
+        }
+
+        h2 { font-size: 1.4rem; margin-bottom: 10px; color: #2d3436; }
+        
+        input { 
+            width: 100%; 
+            padding: 15px; 
+            margin: 8px 0; 
+            border: 2px solid #edf2f7; 
+            border-radius: 14px; 
+            font-size: 1rem; 
+            -webkit-appearance: none;
+        }
+
+        button { 
+            background: var(--primary); 
+            color: white; 
+            border: none; 
+            padding: 16px; 
+            border-radius: 16px; 
+            font-size: 1.1rem; 
+            cursor: pointer; 
+            width: 100%; 
+            font-weight: 600; 
+            margin-top: 10px;
+            box-shadow: 0 4px 12px rgba(108, 92, 231, 0.2);
+        }
+
+        button:active { transform: scale(0.96); opacity: 0.9; }
+
+        .test-area { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            z-index: 2000; display: none; align-items: center; 
+            justify-content: center; color: white; cursor: pointer; 
+            text-align: center; user-select: none;
+        }
+
+        .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        
+        .sub-box { 
+            background: #f8f9fa; 
+            padding: 10px; 
+            border-radius: 15px; 
+            border: 1px solid #eee;
+            min-height: 140px;
+        }
+
+        .sub-box h4 { margin: 0 0 8px 0; font-size: 0.8rem; color: var(--primary); }
+        .list-item { font-size: 0.75rem; display: flex; justify-content: space-between; margin-bottom: 5px; color: #444; text-align: left; }
+
+        #admin-trigger { font-size: 4rem; cursor: pointer; margin-bottom: 10px; display: inline-block; }
+        
+        .hidden { display: none; }
+
+        #avgResult { font-size: 3.5rem; margin: 5px 0; line-height: 1; }
+        #finalFeedback { font-size: 1rem; margin: 10px 0; padding: 0 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen" class="container">
+        <div id="admin-trigger" onmousedown="startTimer()" onmouseup="clearTimer()" ontouchstart="startTimer()" ontouchend="clearTimer()">🚗</div>
+        <h2>color Eye</h2>
+        <p style="font-size: 0.85rem; color: #636e72; margin-top: -10px;">เช็คสักนิด... ก่อนบิดคันเร่ง</p>
+        
+        <input type="text" id="uName" placeholder="ชื่อ - นามสกุล" autocomplete="off">
+        <input type="text" id="uDept" placeholder="แผนก" autocomplete="off">
+        <input type="text" id="uComp" placeholder="บริษัท" autocomplete="off">
+        <button onclick="startSession()">เริ่มเลย!</button>
+
+        <div id="admin-controls" class="hidden" style="margin-top:20px;">
+            <button onclick="exportCSV()" style="background:#b2bec3; font-size:0.8rem; padding:10px;">📥 โหลด Excel</button>
+            <button onclick="clearData()" style="background:#ff7675; font-size:0.8rem; padding:10px;">🗑️ ล้างประวัติ</button>
+        </div>
+    </div>
+
+    <div id="testArea" class="test-area" onclick="handleTap()">
+        <div>
+            <div id="roundText" style="font-size: 1.2rem; margin-bottom: 20px; opacity: 0.8;"></div>
+            <h1 id="testMsg" style="font-size: 2.5rem; margin: 0;"></h1>
+        </div>
+    </div>
+
+    <div id="summary-screen" class="container hidden">
+        <h2 style="margin-bottom:0;">ผลของคุณคือ</h2>
+        <h1 id="avgResult">0 ms</h1>
+        <p id="finalFeedback"></p>
+
+        <div class="result-grid">
+            <div class="sub-box">
+                <h4>🎯 5 รอบล่าสุด</h4>
+                <div id="myHistory"></div>
+            </div>
+            <div class="sub-box">
+                <h4>🏆 Top 5 เครื่องนี้</h4>
+                <div id="topFive"></div>
+            </div>
+        </div>
+
+        <button onclick="location.reload()" style="background: #2d3436; margin-top: 15px;">เริ่มใหม่ / กลับหน้าแรก</button>
+    </div>
+
+    <script>
+        let user = {}, rounds = [], currentRound = 0, startTime, timeout, pressTimer;
+        let gameState = "IDLE";
+        const ADMIN_PASS = "3341";
+
+        function startTimer() { pressTimer = window.setTimeout(() => { 
+            let p = prompt("รหัส Admin:");
+            if(p === ADMIN_PASS) document.getElementById('admin-controls').classList.remove('hidden');
+        }, 3000); }
+        function clearTimer() { clearTimeout(pressTimer); }
+
+        function startSession() {
+            user.name = document.getElementById('uName').value.trim();
+            user.dept = document.getElementById('uDept').value.trim();
+            user.comp = document.getElementById('uComp').value.trim();
+            if(!user.name || !user.dept || !user.comp) return alert("รบกวนกรอกข้อมูลให้ครบก่อนนะครับ");
+            document.getElementById('setup-screen').classList.add('hidden');
+            nextRound();
+        }
+
+        function nextRound() {
+            if (currentRound >= 5) { showSummary(); return; }
+            currentRound++;
+            document.getElementById('roundText').innerText = `รอบที่ ${currentRound}/5`;
+            document.getElementById('testArea').style.display = 'flex';
+            document.getElementById('testArea').style.backgroundColor = "#2d3436";
+            document.getElementById('testMsg').innerText = "เตรียมตัว...";
+            
+            gameState = "WAITING";
+            timeout = setTimeout(() => {
+                gameState = "READY";
+                document.getElementById('testArea').style.backgroundColor = ["#6c5ce7","#e84393","#0984e3","#e17055","#00b894"][Math.floor(Math.random()*5)];
+                document.getElementById('testMsg').innerText = "กดเลย!!!";
+                startTime = Date.now();
+            }, Math.random() * 2000 + 1500);
+        }
+
+        function handleTap() {
+            if (gameState === "WAITING") {
+                clearTimeout(timeout);
+                alert("อุ๊ย! ใจร้อนจัง รอสีเปลี่ยนก่อนน้า");
+                currentRound--; nextRound();
+            } else if (gameState === "READY") {
+                let diff = Date.now() - startTime;
+                rounds.push(diff);
+                gameState = "IDLE";
+                document.getElementById('testArea').style.backgroundColor = "#00b894";
+                document.getElementById('testMsg').innerText = diff + " ms";
+                setTimeout(nextRound, 800);
+            }
+        }
+
+        function getFunnyFeedback(avg) {
+            if(avg < 300) return { t: "🚀 หูยย! ไวอย่างกับเดอะแฟลช พร้อมซิ่ง(ถูกกฎจราจร)แล้วครับ!", c: "#00b894" };
+            if(avg <= 500) return { t: "✅ โอเคอยู่! ปฏิกิริยาปกติ ขับรถได้ชิลล์ๆ เลยพี่", c: "#0984e3" };
+            if(avg <= 700) return { t: "⚠️ เกือบหลับแต่กลับมาได้! วันนี้ดูหนืดๆ นะพี่ ระวังท้ายคันหน้าด้วย!", c: "#fdcb6e" };
+            return { t: "🛑 ตาค้างหรือเปล่าเนี่ย? ช้าขนาดนี้สะกิดเบรคไม่ทันแน่ ระวังหน่อยนะจ๊ะ!", c: "#ff7675" };
+        }
+
+        function showSummary() {
+            document.getElementById('testArea').style.display = 'none';
+            document.getElementById('summary-screen').classList.remove('hidden');
+            let avg = Math.round(rounds.reduce((a, b) => a + b) / 5);
+            let feedback = getFunnyFeedback(avg);
+            
+            document.getElementById('avgResult').innerText = avg + " ms";
+            document.getElementById('avgResult').style.color = feedback.c;
+            document.getElementById('finalFeedback').innerText = feedback.t;
+
+            document.getElementById('myHistory').innerHTML = rounds.map((r, i) => `
+                <div class="list-item"><span>รอบที่ ${i+1}</span> <b>${r} ms</b></div>
+            `).join('');
+
+            saveScore(user.name, user.dept, avg);
+            updateTopFive();
+        }
+
+        function saveScore(name, dept, avg) {
+            let logs = JSON.parse(localStorage.getItem('drivingLogs')) || [];
+            logs.push({ date: new Date().toLocaleString('th-TH'), name, dept, comp: user.comp, avg });
+            localStorage.setItem('drivingLogs', JSON.stringify(logs));
+        }
+
+        function updateTopFive() {
+            let logs = JSON.parse(localStorage.getItem('drivingLogs')) || [];
+            let top5 = logs.sort((a, b) => a.avg - b.avg).slice(0, 5);
+            document.getElementById('topFive').innerHTML = top5.map((s, i) => `
+                <div class="list-item"><span>${i+1}. ${s.name}</span> <b>${s.avg}</b></div>
+            `).join('');
+        }
+
+        function exportCSV() {
+            let logs = JSON.parse(localStorage.getItem('drivingLogs')) || [];
+            if(logs.length === 0) return alert("ยังไม่มีข้อมูลบันทึก");
+            let csv = "\uFEFFวัน-เวลา,ชื่อ,แผนก,บริษัท,ms\n" + logs.map(l => `${l.date},${l.name},${l.dept},${l.comp},${l.avg}`).join("\n");
+            let link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+            link.download = "Reaction_Report.csv"; link.click();
+        }
+
+        function clearData() { if(confirm("ล้างข้อมูลทั้งหมดเลยนะ?")) { localStorage.removeItem('drivingLogs'); location.reload(); } }
+    </script>
+</body>
+</html>

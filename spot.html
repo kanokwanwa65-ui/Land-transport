@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Spot the Hazard - Ready to Use</title>
+    <link href="https://googleapis.com" rel="stylesheet">
+    <style>
+        :root { --primary: #6c5ce7; --bg: #f0f3f7; --success: #00b894; --danger: #ff7675; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Prompt', sans-serif; }
+        body { margin: 0; background: var(--bg); display: flex; justify-content: center; min-height: 100vh; padding: 15px; touch-action: manipulation; overflow: hidden; }
+        
+        .container { background: white; padding: 20px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); width: 100%; max-width: 400px; text-align: center; align-self: center; z-index: 10; }
+        input { width: 100%; padding: 15px; margin: 8px 0; border: 2px solid #edf2f7; border-radius: 14px; font-size: 1rem; outline: none; }
+        button { background: var(--primary); color: white; border: none; padding: 16px; border-radius: 16px; font-size: 1.1rem; cursor: pointer; width: 100%; font-weight: 600; margin-top: 10px; }
+        
+        .game-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 2000; display: none; background: #2d3436; overflow: hidden; }
+        
+        #target { 
+            width: 65px; height: 65px; background: #fdcb6e; border-radius: 50%; 
+            position: absolute; display: none; border: 4px solid white;
+            box-shadow: 0 0 20px rgba(253, 203, 110, 0.6);
+            transition: transform 0.1s;
+        }
+
+        .info-bar { position: absolute; top: 20px; width: 100%; text-align: center; color: white; font-size: 1.2rem; pointer-events: none; }
+        .hidden { display: none; }
+        #avgResult { font-size: 3.5rem; margin: 0; line-height: 1; }
+        .sub-box { background: #f8f9fa; padding: 10px; border-radius: 15px; border: 1px solid #eee; min-height: 120px; }
+        .list-item { font-size: 0.75rem; display: flex; justify-content: space-between; margin-bottom: 5px; color: #444; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen" class="container">
+        <div id="admin-trigger" style="font-size:4rem; cursor:pointer;" onmousedown="startTimer()" onmouseup="clearTimer()" ontouchstart="startTimer()" ontouchend="clearTimer()">🎯</div>
+        <h2>Spot the Hazard</h2>
+        <p style="font-size: 0.85rem; color: #636e72; margin-top: -10px;">จิ้มจุดสีเหลืองให้ไวที่สุด ทั้งหมด 15 จุด</p>
+        <input type="text" id="uName" placeholder="ชื่อ - นามสกุล" autocomplete="off">
+        <input type="text" id="uDept" placeholder="แผนก" autocomplete="off">
+        <input type="text" id="uComp" placeholder="บริษัท" autocomplete="off">
+        <button onclick="startSession()">เริ่มทดสอบสายตา</button>
+        <div id="admin-controls" class="hidden" style="margin-top:20px;">
+            <button onclick="exportCSV()" style="background:#b2bec3; font-size:0.8rem;">📥 โหลด Excel</button>
+            <button onclick="clearData()" style="background:#ff7675; font-size:0.8rem; margin-top:5px;">🗑️ ล้างประวัติ</button>
+        </div>
+    </div>
+
+    <div id="gameArea" class="game-screen" onclick="handleMiss()">
+        <div class="info-bar">
+            <span id="counterText">จุดที่: 1/15</span> | 
+            <span id="timerText">0.00s</span>
+        </div>
+        <div id="target" onclick="hitTarget(event)"></div>
+    </div>
+
+    <div id="summary-screen" class="container hidden">
+        <h2 style="margin-bottom:0;">ความไวเฉลี่ยต่อจุด</h2>
+        <h1 id="avgResult">0 ms</h1>
+        <p id="finalFeedback" style="font-weight: 500; padding: 0 10px;"></p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px;">
+            <div class="sub-box"><h4>🎯 รอบล่าสุด</h4><div id="myHistory"></div></div>
+            <div class="sub-box"><h4>🏆 Top 5</h4><div id="topFive"></div></div>
+        </div>
+        <button onclick="location.reload()" style="background: #2d3436; margin-top: 15px;">เล่นใหม่</button>
+    </div>
+
+    <script>
+        let user = {}, hits = [], count = 0, startTime, lastHitTime, gameTimer, pressTimer;
+        const totalHits = 15;
+
+        function startSession() {
+            user.name = document.getElementById('uName').value.trim();
+            user.dept = document.getElementById('uDept').value.trim();
+            user.comp = document.getElementById('uComp').value.trim();
+            if(!user.name || !user.dept || !user.comp) return alert("กรอกข้อมูลให้ครบก่อนนะครับ");
+            document.getElementById('setup-screen').classList.add('hidden');
+            startGame();
+        }
+
+        function startGame() {
+            document.getElementById('gameArea').style.display = 'block';
+            count = 0; hits = [];
+            startTime = Date.now();
+            lastHitTime = Date.now();
+            gameTimer = setInterval(() => {
+                const now = (Date.now() - startTime) / 1000;
+                document.getElementById('timerText').innerText = now.toFixed(2) + 's';
+            }, 50);
+            moveTarget();
+        }
+
+        function moveTarget() {
+            const target = document.getElementById('target');
+            const x = Math.random() * (window.innerWidth - 100) + 20;
+            const y = Math.random() * (window.innerHeight - 150) + 80;
+            target.style.left = x + 'px';
+            target.style.top = y + 'px';
+            target.style.display = 'block';
+            const size = Math.max(35, 75 - (count * 2.5));
+            target.style.width = size + 'px';
+            target.style.height = size + 'px';
+        }
+
+        function hitTarget(e) {
+            e.stopPropagation();
+            const now = Date.now();
+            hits.push(now - lastHitTime);
+            lastHitTime = now;
+            count++;
+            
+            if (count >= totalHits) {
+                clearInterval(gameTimer);
+                document.getElementById('counterText').innerText = `จุดที่: 15/15`;
+                setTimeout(endGame, 150);
+            } else {
+                document.getElementById('counterText').innerText = `จุดที่: ${count + 1}/${totalHits}`;
+                moveTarget();
+            }
+        }
+
+        function handleMiss() {
+            lastHitTime -= 400; // Penalty
+        }
+
+        function getFunnyFeedback(avg) {
+            if(avg < 450) return { t: "🚀 หูยย! ไวระดับเทพ ปฏิกิริยาไวแสงเหมือนมีตาทิพย์ ไปคัดทีมชาติเถอะพี่!", c: "#00b894" };
+            if(avg <= 650) return { t: "✅ มาตรฐานนักขับมืออาชีพ! สายตาและการตอบสนองดีเยี่ยม แฟนต้องภูมิใจครับ", c: "#0984e3" };
+            if(avg <= 900) return { t: "⚠️ อาการเหมือนคนยังไม่ได้กาแฟ! หาจุดเจอแต่กดไม่ทันสมองสั่ง พักจิบน้ำหน่อยนะ", c: "#fdcb6e" };
+            return { t: "🛑 ตาค้างหรือแอบงีบพี่? จิ้มช้าขนาดนี้ มดเดินตัดหน้ายังเบรกไม่ทันเลยนะจ๊ะ!", c: "#ff7675" };
+        }
+
+        function endGame() {
+            document.getElementById('gameArea').style.display = 'none';
+            document.getElementById('summary-screen').classList.remove('hidden');
+            const avg = Math.round(hits.reduce((a, b) => a + b) / totalHits);
+            const fb = getFunnyFeedback(avg);
+            document.getElementById('avgResult').innerText = avg + " ms";
+            document.getElementById('avgResult').style.color = fb.c;
+            document.getElementById('finalFeedback').innerText = fb.t;
+            saveScore(user.name, user.dept, avg);
+            updateTopFive();
+        }
+
+        function saveScore(name, dept, avg) {
+            let logs = JSON.parse(localStorage.getItem('hazardLogs')) || [];
+            logs.push({ date: new Date().toLocaleString('th-TH'), name, dept, comp: user.comp, avg });
+            localStorage.setItem('hazardLogs', JSON.stringify(logs));
+        }
+
+        function updateTopFive() {
+            let logs = JSON.parse(localStorage.getItem('hazardLogs')) || [];
+            let top5 = logs.sort((a, b) => a.avg - b.avg).slice(0, 5);
+            document.getElementById('topFive').innerHTML = top5.map((s, i) => `<div class="list-item"><span>${i+1}. ${s.name}</span> <b>${s.avg}ms</b></div>`).join('');
+        }
+
+        function startTimer() { pressTimer = window.setTimeout(() => { if(prompt("รหัส Admin:") === "3341") document.getElementById('admin-controls').classList.remove('hidden'); }, 3000); }
+        function clearTimer() { clearTimeout(pressTimer); }
+        function exportCSV() {
+            let logs = JSON.parse(localStorage.getItem('hazardLogs')) || [];
+            let csv = "\uFEFFวัน,ชื่อ,แผนก,บริษัท,เฉลี่ย(ms)\n" + logs.map(l => `${l.date},${l.name},${l.dept},${l.comp},${l.avg}`).join("\n");
+            let link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+            link.download = "Hazard_Reflex_Report.csv"; link.click();
+        }
+        function clearData() { if(confirm("ล้างประวัติทั้งหมด?")) { localStorage.removeItem('hazardLogs'); location.reload(); } }
+    </script>
+</body>
+</html>
